@@ -1014,6 +1014,192 @@
 					"response": []
 				}
 			]
+		},
+		{
+			"name": "Pre-Analysis",
+			"description": "POST /pre-analysis runs synchronously before payment authorization, only when the provider is registered with supportPreAnalysis=true and the merchant sets 'Enable Risk Pre-Analysis' = Yes on the affiliation. 'approved' lets the authorization go on; any other status cancels the transaction. An HTTP error or a timeout (30 s) does NOT cancel it: the gateway goes on to authorize.",
+			"item": [
+				{
+					"name": "Approve",
+					"item": [
+						{
+							"name": "SendAntifraudPreAnalysis - Approved",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"const guid = pm.variables.replaceIn(\"{{$guid}}1\");",
+											"pm.environment.set(\"requestId\", guid.replace(/-/g, '').toUpperCase());",
+											"// The gateway sends ISO 8601 without the trailing Z.",
+											"pm.environment.set(\"transactionStartDate\", new Date().toISOString().slice(0, 19));"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"HTTP status is 200\", () => pm.response.to.have.status(200));",
+											"const r = pm.response.json();",
+											"pm.test(\"id echoes the VTEX transaction id\", () => pm.expect(r.id).to.eql(pm.environment.get(\"requestId\")));",
+											"pm.test(\"tid is a non-empty string\", () => pm.expect(r.tid).to.be.a(\"string\").and.not.empty);",
+											"// The gateway compares status with == \"approved\" (case-sensitive).",
+											"// Anything else, including \"undefined\", \"received\" or \"Approved\", cancels the transaction.",
+											"pm.test(\"status is exactly 'approved'\", () => pm.expect(r.status).to.equal(\"approved\"));",
+											"pm.test(\"analysisType is 'automatic'\", () => pm.expect(r.analysisType).to.equal(\"automatic\"));",
+											"pm.test(\"score is a number between 0 and 100\", () => { pm.expect(r.score).to.be.a(\"number\"); pm.expect(r.score).to.be.within(0, 100); });",
+											"pm.test(\"code and message are present (logged in interactions)\", () => { pm.expect(r).to.have.property(\"code\"); pm.expect(r).to.have.property(\"message\"); });",
+											"// The gateway aborts the call after 30 s and then authorizes WITHOUT the pre-analysis.",
+											"pm.test(\"answers well under the 30 s gateway timeout\", () => pm.expect(pm.response.responseTime).to.be.below(10000));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "X-PROVIDER-API-AppKey",
+										"value": "{{appKey}}",
+										"type": "text"
+									},
+									{
+										"key": "X-PROVIDER-API-AppToken",
+										"value": "{{appToken}}",
+										"type": "text"
+									},
+									{
+										"key": "X-PROVIDER-API-IS-TESTSUITE",
+										"value": "true",
+										"type": "text"
+									},
+									{
+										"key": "Content-Type",
+										"value": "application/json",
+										"type": "text"
+									},
+									{
+										"key": "Accept",
+										"value": "application/json",
+										"type": "text"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"id\": \"{{requestId}}\",\n  \"reference\": \"{{$guid}}\",\n  \"value\": 150.6,\n  \"ip\": \"192.168.0.1\",\n  \"deviceFingerprint\": \"12ade389087fexd\",\n  \"miniCart\": {\n    \"buyer\": {\n      \"id\": null,\n      \"firstName\": \"John\",\n      \"lastName\": \"Doe\",\n      \"document\": \"01234567890\",\n      \"documentType\": \"CPF\",\n      \"email\": \"john.doe@example.com\",\n      \"phone\": \"+5521987654321\",\n      \"address\": {\n        \"country\": \"BRA\",\n        \"street\": \"Brig. Faria Lima Avenue\",\n        \"number\": \"4440\",\n        \"complement\": \"10th Floor\",\n        \"neighborhood\": \"Itaim Bibi\",\n        \"postalCode\": \"04538132\",\n        \"city\": \"São Paulo\",\n        \"state\": \"SP\"\n      }\n    },\n    \"shipping\": {\n      \"value\": 10.3,\n      \"estimatedDate\": \"2017-08-02T14:46:47\",\n      \"address\": {\n        \"country\": \"BRA\",\n        \"street\": \"Praia de Botafogo St.\",\n        \"number\": \"300\",\n        \"complement\": \"3rd Floor\",\n        \"neighborhood\": \"Botafogo\",\n        \"postalCode\": \"22250040\",\n        \"city\": \"Rio de Janeiro\",\n        \"state\": \"RJ\"\n      }\n    },\n    \"items\": [\n      {\n        \"id\": \"132981\",\n        \"name\": \"Some useful product\",\n        \"price\": 140.3,\n        \"quantity\": 1,\n        \"deliveryType\": \"Normal\",\n        \"deliverySlaInMinutes\": 4320,\n        \"categoryId\": \"111\",\n        \"categoryName\": \"Electronics\",\n        \"discount\": 0\n      }\n    ],\n    \"taxValue\": 0,\n    \"listRegistry\": {\n      \"name\": \"My Wedding List\",\n      \"deliveryToOwner\": false\n    }\n  },\n  \"payments\": [\n    {\n      \"id\": \"{{$guid}}\",\n      \"method\": \"CreditCard\",\n      \"name\": \"Visa\",\n      \"value\": 150.6,\n      \"installments\": 3,\n      \"details\": {\n        \"bin\": \"486902\",\n        \"lastDigits\": \"8214\",\n        \"holder\": \"John Doe\",\n        \"address\": {\n          \"country\": \"BRA\",\n          \"street\": \"Praia de Botafogo St.\",\n          \"number\": \"300\",\n          \"complement\": \"3rd Floor\",\n          \"neighborhood\": \"Botafogo\",\n          \"postalCode\": \"22250040\",\n          \"city\": \"Rio de Janeiro\",\n          \"state\": \"RJ\"\n        }\n      }\n    }\n  ],\n  \"hook\": \"{{mockServerAddress}}/antifraud-provider/transactions/{{requestId}}/hook?accountName={{accountName}}\",\n  \"store\": \"{{accountName}}\",\n  \"transactionStartDate\": \"{{transactionStartDate}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"url": {
+									"raw": "{{serviceUrl}}/pre-analysis",
+									"host": [
+										"{{serviceUrl}}"
+									],
+									"path": [
+										"pre-analysis"
+									]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Deny",
+					"item": [
+						{
+							"name": "SendAntifraudPreAnalysis - Denied",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"const guid = pm.variables.replaceIn(\"{{$guid}}2\");",
+											"pm.environment.set(\"requestId\", guid.replace(/-/g, '').toUpperCase());",
+											"// The gateway sends ISO 8601 without the trailing Z.",
+											"pm.environment.set(\"transactionStartDate\", new Date().toISOString().slice(0, 19));"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"HTTP status is 200\", () => pm.response.to.have.status(200));",
+											"const r = pm.response.json();",
+											"pm.test(\"id echoes the VTEX transaction id\", () => pm.expect(r.id).to.eql(pm.environment.get(\"requestId\")));",
+											"pm.test(\"tid is a non-empty string\", () => pm.expect(r.tid).to.be.a(\"string\").and.not.empty);",
+											"// The gateway compares status with == \"approved\" (case-sensitive).",
+											"// Anything else, including \"undefined\", \"received\" or \"Approved\", cancels the transaction.",
+											"pm.test(\"status is exactly 'denied'\", () => pm.expect(r.status).to.equal(\"denied\"));",
+											"pm.test(\"analysisType is 'automatic'\", () => pm.expect(r.analysisType).to.equal(\"automatic\"));",
+											"pm.test(\"score is a number between 0 and 100\", () => { pm.expect(r.score).to.be.a(\"number\"); pm.expect(r.score).to.be.within(0, 100); });",
+											"pm.test(\"code and message are present (logged in interactions)\", () => { pm.expect(r).to.have.property(\"code\"); pm.expect(r).to.have.property(\"message\"); });",
+											"// The gateway aborts the call after 30 s and then authorizes WITHOUT the pre-analysis.",
+											"pm.test(\"answers well under the 30 s gateway timeout\", () => pm.expect(pm.response.responseTime).to.be.below(10000));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "X-PROVIDER-API-AppKey",
+										"value": "{{appKey}}",
+										"type": "text"
+									},
+									{
+										"key": "X-PROVIDER-API-AppToken",
+										"value": "{{appToken}}",
+										"type": "text"
+									},
+									{
+										"key": "X-PROVIDER-API-IS-TESTSUITE",
+										"value": "true",
+										"type": "text"
+									},
+									{
+										"key": "Content-Type",
+										"value": "application/json",
+										"type": "text"
+									},
+									{
+										"key": "Accept",
+										"value": "application/json",
+										"type": "text"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"id\": \"{{requestId}}\",\n  \"reference\": \"{{$guid}}\",\n  \"value\": 150.6,\n  \"ip\": \"192.168.0.1\",\n  \"deviceFingerprint\": \"12ade389087fexd\",\n  \"miniCart\": {\n    \"buyer\": {\n      \"id\": null,\n      \"firstName\": \"Risky\",\n      \"lastName\": \"Doe\",\n      \"document\": \"01234567890\",\n      \"documentType\": \"CPF\",\n      \"email\": \"john.doe@example.com\",\n      \"phone\": \"+5521987654321\",\n      \"address\": {\n        \"country\": \"BRA\",\n        \"street\": \"Brig. Faria Lima Avenue\",\n        \"number\": \"4440\",\n        \"complement\": \"10th Floor\",\n        \"neighborhood\": \"Itaim Bibi\",\n        \"postalCode\": \"04538132\",\n        \"city\": \"São Paulo\",\n        \"state\": \"SP\"\n      }\n    },\n    \"shipping\": {\n      \"value\": 10.3,\n      \"estimatedDate\": \"2017-08-02T14:46:47\",\n      \"address\": {\n        \"country\": \"BRA\",\n        \"street\": \"Praia de Botafogo St.\",\n        \"number\": \"300\",\n        \"complement\": \"3rd Floor\",\n        \"neighborhood\": \"Botafogo\",\n        \"postalCode\": \"22250040\",\n        \"city\": \"Rio de Janeiro\",\n        \"state\": \"RJ\"\n      }\n    },\n    \"items\": [\n      {\n        \"id\": \"132981\",\n        \"name\": \"Some useful product\",\n        \"price\": 140.3,\n        \"quantity\": 1,\n        \"deliveryType\": \"Normal\",\n        \"deliverySlaInMinutes\": 4320,\n        \"categoryId\": \"111\",\n        \"categoryName\": \"Electronics\",\n        \"discount\": 0\n      }\n    ],\n    \"taxValue\": 0,\n    \"listRegistry\": {\n      \"name\": \"My Wedding List\",\n      \"deliveryToOwner\": false\n    }\n  },\n  \"payments\": [\n    {\n      \"id\": \"{{$guid}}\",\n      \"method\": \"CreditCard\",\n      \"name\": \"Visa\",\n      \"value\": 150.6,\n      \"installments\": 3,\n      \"details\": {\n        \"bin\": \"486902\",\n        \"lastDigits\": \"8214\",\n        \"holder\": \"John Doe\",\n        \"address\": {\n          \"country\": \"BRA\",\n          \"street\": \"Praia de Botafogo St.\",\n          \"number\": \"300\",\n          \"complement\": \"3rd Floor\",\n          \"neighborhood\": \"Botafogo\",\n          \"postalCode\": \"22250040\",\n          \"city\": \"Rio de Janeiro\",\n          \"state\": \"RJ\"\n        }\n      }\n    }\n  ],\n  \"hook\": \"{{mockServerAddress}}/antifraud-provider/transactions/{{requestId}}/hook?accountName={{accountName}}\",\n  \"store\": \"{{accountName}}\",\n  \"transactionStartDate\": \"{{transactionStartDate}}\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"url": {
+									"raw": "{{serviceUrl}}/pre-analysis",
+									"host": [
+										"{{serviceUrl}}"
+									],
+									"path": [
+										"pre-analysis"
+									]
+								}
+							}
+						}
+					]
+				}
+			]
 		}
 	]
 }
